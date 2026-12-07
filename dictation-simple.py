@@ -183,6 +183,13 @@ ASR_SOCKET = os.path.join(
     os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", "ai-dictation-asr.sock"
 )
 ASR_SERVICE_BATCH = 4
+# Ein Spielstarter legt diese Marke mit seiner PID an, solange das Spiel den
+# Grafikspeicher braucht (GTA VI ueber larp, 07.12.2026: Modell 4,7 G + Spielwelt
+# passen nicht auf die 8-G-Karte, das Spiel fror mit 14 s je Bild ein). Dann
+# bleibt das Modell nur fuer die Dauer eines Auftrags geladen (~5 s Laden je Diktat).
+GPU_SPIEL_MARKE = os.path.join(
+    os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", "gpu-fuer-spiel"
+)
 asr_lock = threading.Lock()          # schuetzt asr_model/asr_processor
 diktat_wartet = threading.Event()    # gesetzt, solange ein Diktat aufs Modell wartet
 
@@ -794,12 +801,39 @@ def _asr_geraet():
         return "unbekannt"
 
 
+def spiel_braucht_gpu():
+    """True, solange der Prozess aus GPU_SPIEL_MARKE noch lebt (Marke nach Absturz zaehlt nicht)."""
+    try:
+        os.kill(int(Path(GPU_SPIEL_MARKE).read_text().split()[0]), 0)
+        return True
+    except (OSError, ValueError, IndexError):
+        return False
+
+
+def modell_entladen():
+    """Gibt das Modell samt Grafikspeicher frei; das naechste Diktat laedt es neu."""
+    global asr_model
+    with asr_lock:
+        if asr_model is None:
+            return
+        asr_model = None
+        import gc
+        import torch
+        gc.collect()
+        torch.cuda.empty_cache()
+    print("[INFO] Modell entladen: ein Spiel braucht den Grafikspeicher")
+
+
 def _asr_auftrag(anfrage, senden):
     """Fuehrt einen Auftrag des Transkriptions-Dienstes aus (siehe ASR_SOCKET)."""
     aktion = anfrage.get("aktion")
     if aktion == "status":
         senden({"ok": True, "modell_geladen": asr_model is not None,
                 "geraet": _asr_geraet() if asr_model is not None else None})
+        return
+    if aktion == "entladen":
+        modell_entladen()
+        senden({"ok": True})
         return
     if aktion != "transkribieren":
         senden({"ok": False, "fehler": f"unbekannte Aktion {aktion!r}"})
@@ -843,6 +877,8 @@ def _asr_auftrag(anfrage, senden):
         texte.extend((t or "").strip() for t in ergebnis)
         senden({"fortschritt": len(texte), "gesamt": len(abschnitte)})
     senden({"ok": True, "texte": texte})
+    if spiel_braucht_gpu():
+        modell_entladen()
 
 
 def asr_dienst():
@@ -1084,6 +1120,8 @@ def process_dictation():
             stop_recording_flag = False
         if not recording:
             stop_overlay()  # Sicherstellen dass Overlay geschlossen wird
+        if spiel_braucht_gpu():
+            modell_entladen()
 
 
 def monitor_trigger_file():
