@@ -7,7 +7,7 @@ Lokale Diktierung mit **Cohere Transcribe** (2B, Deutsch und 13 weitere Sprachen
 
 ```bash
 pip install --user -r ~/.local/share/ai-dictation/requirements.txt
-hf download CohereLabs/cohere-transcribe-03-2026 --local-dir ~/.cache/cohere-transcribe
+hf download CohereLabs/cohere-transcribe-03-2026 --local-dir ~/.local/share/cohere-transcribe
 systemctl --user enable --now ai-dictation.service     # Unit-Datei: siehe README
 ~/.local/share/ai-dictation/setup-gnome-shortcut.sh
 ```

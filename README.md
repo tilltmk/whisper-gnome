@@ -58,9 +58,9 @@ oder Störgeräusche ergeben höhere Fehlerraten. Ein typisches Diktat von
 git clone https://github.com/tilltmk/whisper-gnome.git ~/.local/share/ai-dictation
 pip install --user -r ~/.local/share/ai-dictation/requirements.txt
 
-# Modell (~3,9 GB) nach ~/.cache/cohere-transcribe – das offizielle Repo erfordert
+# Modell (~3,9 GB) nach ~/.local/share/cohere-transcribe – das offizielle Repo erfordert
 # die Annahme der Nutzungsbedingungen auf Hugging Face und ein Zugriffstoken.
-hf download CohereLabs/cohere-transcribe-03-2026 --local-dir ~/.cache/cohere-transcribe
+hf download CohereLabs/cohere-transcribe-03-2026 --local-dir ~/.local/share/cohere-transcribe
 ```
 
 Das Modell bringt eigenen Modellcode mit und wird deshalb mit `trust_remote_code=True`

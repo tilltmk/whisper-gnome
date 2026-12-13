@@ -93,7 +93,11 @@ import numpy as np
 # float32 auf der GPU ist auf 8-G-Karten KEINE Option: 2B Parameter waeren
 # rund 8 G. Die CPU-Ebene ist nur eine Notloesung, auf ihr ist das
 # Modell sehr langsam - aber immer noch besser als keine Diktierfunktion.
-COHERE_MODEL_PATH = str(Path.home() / ".cache" / "cohere-transcribe")
+#
+# Ablage unter ~/.local/share statt ~/.cache: ~/.cache gilt als wegwerfbar und
+# wurde am 11.12.2026 komplett geleert - das Modell (gesperrtes HF-Repo, nur mit
+# Token neu ladbar) war damit weg und die Diktierung tot.
+COHERE_MODEL_PATH = str(Path.home() / ".local" / "share" / "cohere-transcribe")
 TRANSCRIBE_LANGUAGE = "de"
 
 # Schlusspunkt bei Kurzem weglassen. Das Modell setzt hinter alles einen Punkt,

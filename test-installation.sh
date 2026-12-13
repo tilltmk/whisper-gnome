@@ -3,7 +3,7 @@
 
 GREEN='\033[0;32m'; RED='\033[0;31m'; YELLOW='\033[1;33m'; NC='\033[0m'
 PY="${PYTHON:-python3}"
-MODELL="$HOME/.cache/cohere-transcribe"
+MODELL="$HOME/.local/share/cohere-transcribe"
 fehler=0
 
 ok()     { echo -e "${GREEN}OK${NC}${1:+ ($1)}"; }
