@@ -95,8 +95,8 @@ import numpy as np
 # Modell sehr langsam - aber immer noch besser als keine Diktierfunktion.
 #
 # Ablage unter ~/.local/share statt ~/.cache: ~/.cache gilt als wegwerfbar und
-# wurde am 11.12.2026 komplett geleert - das Modell (gesperrtes HF-Repo, nur mit
-# Token neu ladbar) war damit weg und die Diktierung tot.
+# wurde am 11.12.2026 komplett geleert - das Modell war damit weg und die
+# Diktierung tot. Neu laden ohne HF-Token: siehe README, Abschnitt Modell.
 COHERE_MODEL_PATH = str(Path.home() / ".local" / "share" / "cohere-transcribe")
 TRANSCRIBE_LANGUAGE = "de"
 
