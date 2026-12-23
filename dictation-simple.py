@@ -1073,7 +1073,7 @@ MAINCORE_KONFIG = Path.home() / ".config" / "ai-dictation" / "maincore.json"
 MAINCORE_URL_VORGABE = "https://corenet.cnull"
 # Das System-Bundle enthaelt die eigene CA des corenet (corenet-ca.pem), certifi nicht.
 CA_BUNDLE = "/etc/pki/tls/certs/ca-bundle.crt"
-# shortcut: ueber 2 G Warteschlange (~18 h Sprechzeit) werden neue Proben verworfen statt alte geloescht; anheben, wenn MainCore laenger ausfaellt
+# shortcut: ueber 2 G Warteschlange (~44 h Sprechzeit bei gemessenen 13 KB/s) werden neue Proben verworfen statt alte geloescht; anheben, wenn MainCore laenger ausfaellt
 STIMMPROBEN_MAX_BYTES = 2 * 1024 ** 3
 stimmproben_neu = threading.Event()
 
