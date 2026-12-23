@@ -7,10 +7,14 @@ Wird per Hotkey-Daemon getriggert
 import os
 import re
 import sys
+import json
 import mmap
 import time
+import uuid
+import socket
 import subprocess
 import threading
+from datetime import datetime
 from pathlib import Path
 
 
@@ -1053,6 +1057,156 @@ def letztes_diktat_sichern(text):
         print(f"[DEBUG] Diktat nicht gesichert: {e}")
 
 
+# ─── Stimmproben fuer MainCore ───────────────────────────────────────────────
+#
+# Jedes Diktat geht zusaetzlich als Stimmprobe an MainCore (Endpunkt
+# /api/biometrie/stimme/diktat): dort lernt ein Sprachmuster, wer gesprochen
+# hat, und Tageszeit, Sprechtempo, Pausen und Tonhoehe landen neben Schlaf und
+# Stimmung. Den Text bekommt MainCore nie, nur die Wortzahl fuers Sprechtempo.
+#
+# Das Diktieren wartet darauf nicht: erst nach dem Einfuegen legt ein eigener
+# Thread die Aufnahme als FLAC in eine lokale Warteschlange, ein zweiter schickt
+# sie, sobald MainCore erreichbar ist. Ohne Anmeldung (--maincore-anmelden)
+# sammelt sich die Warteschlange nur an.
+STIMMPROBEN_ORDNER = Path.home() / ".local" / "state" / "ai-dictation" / "stimmproben"
+MAINCORE_KONFIG = Path.home() / ".config" / "ai-dictation" / "maincore.json"
+MAINCORE_URL_VORGABE = "https://corenet.cnull"
+# Das System-Bundle enthaelt die eigene CA des corenet (corenet-ca.pem), certifi nicht.
+CA_BUNDLE = "/etc/pki/tls/certs/ca-bundle.crt"
+# shortcut: ueber 2 G Warteschlange (~18 h Sprechzeit) werden neue Proben verworfen statt alte geloescht; anheben, wenn MainCore laenger ausfaellt
+STIMMPROBEN_MAX_BYTES = 2 * 1024 ** 3
+stimmproben_neu = threading.Event()
+
+
+def stimmprobe_ablegen(audio_np, aufgenommen_am, woerter):
+    """Legt eine Aufnahme als Stimmprobe in die Warteschlange (eigener Thread)."""
+    try:
+        import soundfile as sf
+
+        STIMMPROBEN_ORDNER.mkdir(parents=True, exist_ok=True)
+        STIMMPROBEN_ORDNER.chmod(0o700)
+        belegt = sum(p.stat().st_size for p in STIMMPROBEN_ORDNER.rglob("*") if p.is_file())
+        if belegt > STIMMPROBEN_MAX_BYTES:
+            print(f"[WARN] Stimmprobe verworfen: Warteschlange {belegt / 1024 ** 3:.1f} G voll")
+            return
+
+        # Wie prepare_audio, aber ohne Verstaerkung: der echte Pegel bleibt messbar.
+        settle = int(SETTLE_TIME * SAMPLE_RATE)
+        audio = audio_np[settle:] if len(audio_np) > settle * 2 else audio_np
+        audio = np.clip(audio - audio.mean(), -1.0, 1.0)
+        try:
+            mikrofon = subprocess.run(["pactl", "get-default-source"], capture_output=True,
+                                      text=True, timeout=5).stdout.strip()
+        except Exception:
+            mikrofon = ""
+
+        schluessel = str(uuid.uuid4())
+        sf.write(STIMMPROBEN_ORDNER / f"{schluessel}.flac", audio, SAMPLE_RATE,
+                 format="FLAC", subtype="PCM_16")
+        meta = {"schluessel": schluessel, "aufgenommen_am": aufgenommen_am,
+                "dauer": round(len(audio) / SAMPLE_RATE, 2), "woerter": woerter,
+                "mikrofon": mikrofon, "geraet": socket.gethostname()}
+        # Die .json zuletzt und atomar: erst mit ihr gilt die Probe als vollstaendig.
+        tmp = STIMMPROBEN_ORDNER / f"{schluessel}.json.tmp"
+        tmp.write_text(json.dumps(meta), encoding="utf-8")
+        os.replace(tmp, tmp.with_suffix(""))
+        stimmproben_neu.set()
+    except Exception as e:
+        print(f"[DEBUG] Stimmprobe nicht abgelegt: {e}")
+
+
+def stimmproben_senden():
+    """Schickt die Warteschlange an MainCore; Netzfehler, 401/403 und 5xx: spaeter erneut."""
+    import requests
+
+    def zurueckstellen(meta_pfad, grund):
+        # Vom Server abgelehnte Proben nicht endlos wiederholen, aber auch nicht wegwerfen.
+        fehler = STIMMPROBEN_ORDNER / "fehler"
+        fehler.mkdir(exist_ok=True)
+        for pfad in (meta_pfad, meta_pfad.with_suffix(".flac")):
+            if pfad.exists():
+                os.replace(pfad, fehler / pfad.name)
+        print(f"[WARN] Stimmprobe {meta_pfad.stem} nach {fehler} verschoben: {grund}")
+
+    zustand = None
+    pause = 30
+    while True:
+        stimmproben_neu.wait(timeout=pause)
+        stimmproben_neu.clear()
+        neu = "ok"
+        try:
+            konfig = json.loads(MAINCORE_KONFIG.read_text(encoding="utf-8"))
+            url = konfig["url"].rstrip("/") + "/api/biometrie/stimme/diktat"
+            kopf = {"Authorization": f"Bearer {konfig['token']}", "X-Device-ID": konfig["geraet"]}
+        except (OSError, ValueError, KeyError):
+            konfig = None
+            neu = f"keine MainCore-Anmeldung ({Path(__file__).name} --maincore-anmelden)"
+
+        for meta_pfad in (sorted(STIMMPROBEN_ORDNER.glob("*.json")) if konfig else []):
+            try:
+                meta = json.loads(meta_pfad.read_text(encoding="utf-8"))
+                with open(meta_pfad.with_suffix(".flac"), "rb") as f:
+                    antwort = requests.post(url, headers=kopf, data=meta, timeout=(10, 120),
+                                            files={"audio": (f"{meta_pfad.stem}.flac", f, "audio/flac")},
+                                            verify=CA_BUNDLE)
+            except requests.RequestException as e:
+                neu = f"MainCore nicht erreichbar ({type(e).__name__})"
+                break
+            except (OSError, ValueError) as e:
+                zurueckstellen(meta_pfad, f"Probe unlesbar: {e}")
+                continue
+
+            if antwort.status_code in (200, 201):
+                meta_pfad.with_suffix(".flac").unlink(missing_ok=True)
+                meta_pfad.unlink()
+            elif antwort.status_code == 400:
+                zurueckstellen(meta_pfad, antwort.text[:200])
+            else:
+                try:
+                    code = antwort.json().get("error_code") or ""
+                except ValueError:
+                    code = ""
+                neu = f"MainCore antwortet {antwort.status_code} {code}".strip()
+                if antwort.status_code in (401, 403):
+                    neu += f" - Geraet unter /admin/devices freigeben oder {Path(__file__).name} --maincore-anmelden"
+                break
+
+        if neu != zustand:
+            print(f"[INFO] Stimmproben: {neu}")
+            zustand = neu
+        pause = 300 if neu == "ok" else min(max(pause, 30) * 2, 1800)
+
+
+def maincore_anmelden(url):
+    """Holt einmalig ein Bearer-Token fuer die Stimmproben (--maincore-anmelden [URL])."""
+    import getpass
+    import requests
+
+    geraet = f"ai-dictation-{socket.gethostname()}"
+    antwort = requests.post(url.rstrip("/") + "/api/login", timeout=30, verify=CA_BUNDLE, json={
+        "username": input("MainCore-Benutzer: "),
+        "password": getpass.getpass("Passwort: "),
+        "device_info": {"device_id": geraet, "hostname": socket.gethostname(),
+                        "platform": "linux", "app_version": "ai-dictation"},
+    })
+    try:
+        daten = antwort.json()
+    except ValueError:
+        daten = {}
+    if antwort.status_code != 200 or not daten.get("token"):
+        sys.exit(f"Anmeldung fehlgeschlagen ({antwort.status_code}): "
+                 f"{daten.get('message') or daten.get('error') or antwort.text[:200]}")
+
+    MAINCORE_KONFIG.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(MAINCORE_KONFIG, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump({"url": url, "token": daten["token"], "geraet": geraet}, f)
+    status = daten.get("device_approval_status")
+    print(f"Angemeldet, Token in {MAINCORE_KONFIG}. Geraet {geraet}: {status}")
+    if status != "genehmigt":
+        print(f"Bitte unter {url.rstrip('/')}/admin/devices freigeben - bis dahin warten die Proben.")
+
+
 def process_dictation():
     """Kompletter Diktier-Workflow - Toggle-basiert."""
     global recording, stop_recording_flag
@@ -1076,6 +1230,7 @@ def process_dictation():
         play_sound("start")
         show_notification("🔴 AUFNAHME LÄUFT\nShift+Strg+Space zum Stoppen\nAuto-Stopp nach 5s Pause", timeout=1500, urgency="critical", icon="media-record")
 
+        aufgenommen_am = datetime.now().astimezone().isoformat(timespec="seconds")
         audio_np, auto_stopped = record_audio()
 
         # 3. Aufnahme beendet. Das Overlay bleibt stehen und zeigt bis zum
@@ -1113,6 +1268,10 @@ def process_dictation():
             show_notification(f"❌ Nicht in die Zwischenablage gekommen – Text gesichert in {LETZTE_DIKTATE}",
                               timeout=10000, urgency="critical", icon="dialog-error")
             play_sound("error")
+
+        # Erst nach dem Einfuegen und im eigenen Thread: das Diktat wartet nie darauf.
+        threading.Thread(target=stimmprobe_ablegen, daemon=True, name="stimmprobe",
+                         args=(audio_np, aufgenommen_am, len(text.split()))).start()
 
     except Exception as e:
         print(f"Fehler: {e}")
@@ -1190,8 +1349,12 @@ def monitor_trigger_file():
 def main():
     """Hauptfunktion."""
     threading.Thread(target=asr_dienst, daemon=True, name="asr-dienst").start()
+    threading.Thread(target=stimmproben_senden, daemon=True, name="stimmproben").start()
     monitor_trigger_file()
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:2] == ["--maincore-anmelden"]:
+        maincore_anmelden(sys.argv[2] if len(sys.argv) > 2 else MAINCORE_URL_VORGABE)
+    else:
+        main()

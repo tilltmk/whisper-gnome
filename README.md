@@ -137,6 +137,33 @@ Protokoll: eine JSON-Zeile hin, JSON-Zeilen zurück.
 Diktieren hat Vorrang: Ein Diktat wartet höchstens einen Stapel (~1–2 s GPU).
 Läuft das Modell auf der CPU, werden fremde Aufträge abgelehnt.
 
+## Stimmproben für MainCore
+
+Jedes Diktat geht zusätzlich als Stimmprobe an MainCore (`POST /api/biometrie/stimme/diktat`).
+Dort erkennt ein Sprachmuster, wer gesprochen hat; Tageszeit, Sprechtempo, Pausen und
+Tonhöhe landen neben Schlaf und Stimmung. Fremde Stimmen lassen sich in MainCore unter
+Biometrie → Diktate einer Person zuordnen. **Der Text verlässt den Rechner nie**, nur die
+Wortzahl.
+
+- Erst nach dem Einfügen legt ein eigener Thread die Aufnahme als FLAC (16 kHz, mono,
+  ohne Gleichspannungsanteil, ohne Verstärkung) in `~/.local/state/ai-dictation/stimmproben/`.
+  Das Diktieren wird dadurch nicht langsamer.
+- Ein zweiter Thread schickt die Warteschlange, sobald MainCore erreichbar ist, und löscht
+  jede Probe erst nach der Quittung. Netzfehler, 401/403 und 5xx: später erneut (30 s bis 30 min).
+  Vom Server abgelehnte Proben (400) landen in `stimmproben/fehler/`.
+- Über 2 GB Warteschlange werden neue Proben verworfen, alte bleiben.
+
+Einmalig anmelden (Token landet in `~/.config/ai-dictation/maincore.json`, 0600):
+
+```bash
+python3.14 ~/.local/share/ai-dictation/dictation-simple.py --maincore-anmelden            # https://corenet.cnull
+python3.14 ~/.local/share/ai-dictation/dictation-simple.py --maincore-anmelden https://…  # andere Adresse
+```
+
+Danach das Gerät `ai-dictation-<Hostname>` in MainCore unter `/admin/devices` freigeben.
+Ohne Anmeldung sammelt sich die Warteschlange nur an; das Journal meldet den Zustand
+(`journalctl --user -u ai-dictation | grep Stimmproben`).
+
 ## Fehlersuche
 
 ```bash
