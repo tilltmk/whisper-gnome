@@ -1200,7 +1200,9 @@ def stimmproben_senden():
         if neu != zustand:
             print(f"[INFO] Stimmproben: {neu}")
             zustand = neu
-        pause = 300 if neu == "ok" else min(max(pause, 30) * 2, 1800)
+        # Fehlende Anmeldung kostet nur einen Dateizugriff: oft nachsehen, damit
+        # die Proben direkt nach --maincore-anmelden losgehen.
+        pause = 30 if konfig is None else 300 if neu == "ok" else min(max(pause, 30) * 2, 1800)
 
 
 def maincore_anmelden(url):
