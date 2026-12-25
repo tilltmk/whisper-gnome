@@ -1071,8 +1071,12 @@ def letztes_diktat_sichern(text):
 STIMMPROBEN_ORDNER = Path.home() / ".local" / "state" / "ai-dictation" / "stimmproben"
 MAINCORE_KONFIG = Path.home() / ".config" / "ai-dictation" / "maincore.json"
 MAINCORE_URL_VORGABE = "https://corenet.cnull"
-# Das System-Bundle enthaelt die eigene CA des corenet (corenet-ca.pem), certifi nicht.
-CA_BUNDLE = "/etc/pki/tls/certs/ca-bundle.crt"
+# MainCore steht hinter Zoraxy, und Zoraxy liefert auf jedem Weg dasselbe
+# selbstsignierte Zertifikat (CN=Zoraxy Self-host, bis 2038, ohne Hostnamen) -
+# keine CA-Pruefung kann es je bestehen. Deshalb wie die Cobalt-App
+# (cobalt_app/lib/utils/http_override.dart) hart auf diesen Fingerabdruck pinnen.
+# Wechselt das Zertifikat, zuerst hier eintragen, dann am Server tauschen.
+MAINCORE_ZERT_SHA256 = "E4:8C:A7:1C:78:2C:3B:83:BD:C3:36:67:63:48:1D:1E:83:AB:D7:45:8B:6A:9E:06:8D:15:66:09:C1:F3:EA:03"
 # shortcut: ueber 2 G Warteschlange (~44 h Sprechzeit bei gemessenen 13 KB/s) werden neue Proben verworfen statt alte geloescht; anheben, wenn MainCore laenger ausfaellt
 STIMMPROBEN_MAX_BYTES = 2 * 1024 ** 3
 stimmproben_neu = threading.Event()
@@ -1115,6 +1119,25 @@ def stimmprobe_ablegen(audio_np, aufgenommen_am, woerter):
         print(f"[DEBUG] Stimmprobe nicht abgelegt: {e}")
 
 
+def maincore_sitzung():
+    """requests-Sitzung, die nur das gepinnte Zoraxy-Zertifikat annimmt.
+
+    Mit assert_fingerprint prueft urllib3 statt CA und Hostname genau den
+    Fingerabdruck; verify=False bei den Aufrufen schaltet nur die CA-Pruefung ab.
+    """
+    import requests
+    from requests.adapters import HTTPAdapter
+
+    class Pin(HTTPAdapter):
+        def init_poolmanager(self, *args, **kwargs):
+            kwargs["assert_fingerprint"] = MAINCORE_ZERT_SHA256
+            super().init_poolmanager(*args, **kwargs)
+
+    sitzung = requests.Session()
+    sitzung.mount("https://", Pin())
+    return sitzung
+
+
 def stimmproben_senden():
     """Schickt die Warteschlange an MainCore; Netzfehler, 401/403 und 5xx: spaeter erneut."""
     import requests
@@ -1128,6 +1151,7 @@ def stimmproben_senden():
                 os.replace(pfad, fehler / pfad.name)
         print(f"[WARN] Stimmprobe {meta_pfad.stem} nach {fehler} verschoben: {grund}")
 
+    sitzung = maincore_sitzung()
     zustand = None
     pause = 30
     while True:
@@ -1136,6 +1160,8 @@ def stimmproben_senden():
         neu = "ok"
         try:
             konfig = json.loads(MAINCORE_KONFIG.read_text(encoding="utf-8"))
+            if not konfig["url"].startswith("https://"):
+                raise ValueError("nur https")  # ohne TLS griffe der Pin nicht
             url = konfig["url"].rstrip("/") + "/api/biometrie/stimme/diktat"
             kopf = {"Authorization": f"Bearer {konfig['token']}", "X-Device-ID": konfig["geraet"]}
         except (OSError, ValueError, KeyError):
@@ -1146,9 +1172,9 @@ def stimmproben_senden():
             try:
                 meta = json.loads(meta_pfad.read_text(encoding="utf-8"))
                 with open(meta_pfad.with_suffix(".flac"), "rb") as f:
-                    antwort = requests.post(url, headers=kopf, data=meta, timeout=(10, 120),
-                                            files={"audio": (f"{meta_pfad.stem}.flac", f, "audio/flac")},
-                                            verify=CA_BUNDLE)
+                    antwort = sitzung.post(url, headers=kopf, data=meta, timeout=(10, 120),
+                                           files={"audio": (f"{meta_pfad.stem}.flac", f, "audio/flac")},
+                                           verify=False)  # Pin statt CA, siehe maincore_sitzung
             except requests.RequestException as e:
                 neu = f"MainCore nicht erreichbar ({type(e).__name__})"
                 break
@@ -1180,10 +1206,11 @@ def stimmproben_senden():
 def maincore_anmelden(url):
     """Holt einmalig ein Bearer-Token fuer die Stimmproben (--maincore-anmelden [URL])."""
     import getpass
-    import requests
 
+    if not url.startswith("https://"):
+        sys.exit("Nur https-Adressen: ohne TLS griffe der Zertifikats-Pin nicht.")
     geraet = f"ai-dictation-{socket.gethostname()}"
-    antwort = requests.post(url.rstrip("/") + "/api/login", timeout=30, verify=CA_BUNDLE, json={
+    antwort = maincore_sitzung().post(url.rstrip("/") + "/api/login", timeout=30, verify=False, json={
         "username": input("MainCore-Benutzer: "),
         "password": getpass.getpass("Passwort: "),
         "device_info": {"device_id": geraet, "hostname": socket.gethostname(),
