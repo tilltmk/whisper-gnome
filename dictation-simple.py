@@ -9,6 +9,7 @@ import re
 import sys
 import json
 import mmap
+import hashlib
 import time
 import uuid
 import socket
@@ -1171,10 +1172,12 @@ def stimmproben_senden():
         for meta_pfad in (sorted(STIMMPROBEN_ORDNER.glob("*.json")) if konfig else []):
             try:
                 meta = json.loads(meta_pfad.read_text(encoding="utf-8"))
-                with open(meta_pfad.with_suffix(".flac"), "rb") as f:
-                    antwort = sitzung.post(url, headers=kopf, data=meta, timeout=(10, 120),
-                                           files={"audio": (f"{meta_pfad.stem}.flac", f, "audio/flac")},
-                                           verify=False)  # Pin statt CA, siehe maincore_sitzung
+                daten = meta_pfad.with_suffix(".flac").read_bytes()
+                # Pruefsumme: auf dem Weg zu MainCore ging schon ein CR am Dateiende verloren.
+                antwort = sitzung.post(url, headers=kopf, timeout=(10, 120),
+                                       data={**meta, "sha256": hashlib.sha256(daten).hexdigest()},
+                                       files={"audio": (f"{meta_pfad.stem}.flac", daten, "audio/flac")},
+                                       verify=False)  # Pin statt CA, siehe maincore_sitzung
             except requests.RequestException as e:
                 neu = f"MainCore nicht erreichbar ({type(e).__name__})"
                 break

@@ -151,6 +151,9 @@ Wortzahl.
 - Ein zweiter Thread schickt die Warteschlange, sobald MainCore erreichbar ist, und löscht
   jede Probe erst nach der Quittung. Netzfehler, 401/403 und 5xx: später erneut (30 s bis 30 min).
   Vom Server abgelehnte Proben (400) landen in `stimmproben/fehler/`.
+- Jede Probe trägt ihre SHA-256-Prüfsumme; MainCore weist auf dem Weg beschädigte Dateien ab.
+  Das selbstsignierte Zertifikat von MainCore ist per Fingerabdruck gepinnt
+  (`MAINCORE_ZERT_SHA256`), nach einem Zertifikatswechsel dort nachtragen.
 - Über 2 GB Warteschlange werden neue Proben verworfen, alte bleiben.
 
 Einmalig anmelden (Token landet in `~/.config/ai-dictation/maincore.json`, 0600):
