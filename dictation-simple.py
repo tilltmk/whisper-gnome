@@ -972,6 +972,11 @@ def fachbegriffe(text):
 FUELLWOERTER = re.compile(r"(,[ \t]*)?(?<![\w-])(?:ä+h+m*|ö+h+m*|e+h+m+|h+m+)(?![\w-])"
                           r"([ \t]*(?:,|\.\.\.|…|\.(?!\.)))?", re.IGNORECASE)
 _GROSS = "\x00"
+# Vor diesen Woertern gehoert das Komma vor dem Fuellwort zum Satz ("gucken, ähm, ob" -> "gucken, ob").
+_KOMMA_DAVOR = {"ob", "dass", "daß", "weil", "wenn", "falls", "als", "wie", "wo", "was", "wer", "wann", "warum",
+                "wieso", "weshalb", "obwohl", "damit", "sodass", "bevor", "nachdem", "während", "seit", "bis",
+                "aber", "sondern", "denn", "doch", "der", "die", "das", "dem", "den", "deren", "dessen", "welche",
+                "welcher", "welches", "um", "ohne", "statt", "also"}
 
 
 def ohne_fuellwoerter(text):
@@ -981,6 +986,9 @@ def ohne_fuellwoerter(text):
         hinten = (m.group(2) or "").strip()
         if not davor or davor[-1] in ".!?\n":
             return _GROSS                # das naechste Wort beginnt den Satz
+        naechstes = re.match(r"\s*(\w+)", text[m.end():])
+        if m.group(1) and not hinten.startswith(".") and naechstes and naechstes.group(1).lower() in _KOMMA_DAVOR:
+            return ", "
         if hinten in ("...", "…"):
             return hinten + " "          # "und dann ähm... weiter" -> "und dann... weiter"
         if hinten == ".":
