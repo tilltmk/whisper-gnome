@@ -967,6 +967,38 @@ def fachbegriffe(text):
     return text
 
 
+# Fuellwoerter ("äh", "ähm", "öhm", "ehm", "hm") samt der Kommas, die das Modell um sie setzt.
+# "mhm", "aha" und "ha" bleiben: die tragen Bedeutung.
+FUELLWOERTER = re.compile(r"(,[ \t]*)?(?<![\w-])(?:ä+h+m*|ö+h+m*|e+h+m+|h+m+)(?![\w-])"
+                          r"([ \t]*(?:,|\.\.\.|…|\.(?!\.)))?", re.IGNORECASE)
+_GROSS = "\x00"
+
+
+def ohne_fuellwoerter(text):
+    """Nimmt Fuellwoerter aus dem Diktat; der Rest bleibt Wort fuer Wort, wie er gesprochen wurde."""
+    def weg(m):
+        davor = text[:m.start()].rstrip(" \t")
+        hinten = (m.group(2) or "").strip()
+        if not davor or davor[-1] in ".!?\n":
+            return _GROSS                # das naechste Wort beginnt den Satz
+        if hinten in ("...", "…"):
+            return hinten + " "          # "und dann ähm... weiter" -> "und dann... weiter"
+        if hinten == ".":
+            return "."                   # "..., ähm." -> Satzende bleibt
+        return " "
+
+    neu = FUELLWOERTER.sub(weg, text)
+    if neu == text:
+        return text
+    neu = re.sub(r"[ \t]+([,.!?;:])", r"\1", neu)
+    neu = re.sub(r"[ \t]{2,}", " ", neu)
+    neu = re.sub(_GROSS + r"[ \t]*(\w?)", lambda m: m.group(1).upper(), neu)
+    neu = re.sub(r"\n[ \t]+", "\n", neu)
+    if not re.search(r"\w", neu):
+        return ""                        # nur Fuellwoerter diktiert
+    return re.sub(r"^[\s,.;:]+", "", neu).strip(" \t,")
+
+
 def kurz_ohne_punkt(text):
     """Nimmt den Schlusspunkt weg, wenn nur eine kurze Phrase oder Stichworte diktiert wurden.
 
@@ -1283,7 +1315,7 @@ def process_dictation():
 
         # 4. Transkribiere
         print("[DEBUG] Transkribiere...")
-        text = kurz_ohne_punkt(fachbegriffe(transcribe_audio(audio_np)))
+        text = kurz_ohne_punkt(ohne_fuellwoerter(fachbegriffe(transcribe_audio(audio_np))))
 
         if not text:
             print("[DEBUG] Kein Text erkannt!")
