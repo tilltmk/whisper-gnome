@@ -956,6 +956,9 @@ FACHBEGRIFFE = [
     (re.compile(r"\b(?:Mul+[- ]?[vw]+a(?:d+|t+)|Mol+[vw]a(?:d+|t+))\b", re.IGNORECASE), "Mullvad"),
     # Marwin (Name, "mit W") kam als "Marvin" (3x bis 28.12.).
     (re.compile(r"\bMar[vw]in(?=s?\b)", re.IGNORECASE), "Marwin"),
+    # Consors (Bank, Consors Finanz) kam als "Konsors" (28.12.). "Konsortium", "Konsorten" bleiben.
+    (re.compile(r"\b[KC]onsors(?:[- ]?(finanz))?\b", re.IGNORECASE),
+     lambda m: "Consors Finanz" if m.group(1) else "Consors"),
     (re.compile(r"\bSuper[- ]?base\b", re.IGNORECASE), "Supabase"),
     # Eigene Namen. UltraNOS in einer Domain (ultranos.de) bleibt klein.
     (re.compile(r"\bUltra[- ]?N(?:os|oss|us|ous|ose)\b", re.IGNORECASE),
