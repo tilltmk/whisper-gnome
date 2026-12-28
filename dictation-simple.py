@@ -947,8 +947,15 @@ FACHBEGRIFFE = [
     # CoreNet = das Gedaechtnis (MCP); kam als "Cornet" (3x bis 16.11.).
     (re.compile(r"\b(?:Cornet|Kornet|Core[- ]Net)\b", re.IGNORECASE), "CoreNet"),
     # Freqtrade (Trading-Bot); "Free Trade" (Freihandel) bleibt - ohne Konsonant davor kein Treffer.
+    # Das Modell schreibt das Wort gern ganz gross ("FREQTRADE", 5x bis 28.12.); nur klein bleibt klein (Befehl).
     (re.compile(r"\bFr(?:a|e|ea|ee|i)(?:c|ck|k|g|q|qu)[- ]?trade(?=s?\b)", re.IGNORECASE),
-     lambda m: m.group(0) if m.group(0) in ("freqtrade", "FREQTRADE") else "Freqtrade"),
+     lambda m: m.group(0) if m.group(0) == "freqtrade" else "Freqtrade"),
+    # cnull (Firma, Domain cnull.net) kam als "CNULL" (2x bis 28.12.). "C null eins" fuer C01 bleibt.
+    (re.compile(r"\bC[- ]?Null\b(?![- ]?(?:eins|zwei|drei|vier|fünf|\d))", re.IGNORECASE), "cnull"),
+    # Mullvad (VPN) kam als "MULLVAD" und "Mulwatt" (bis 28.12.).
+    (re.compile(r"\b(?:Mul+[- ]?[vw]+a(?:d+|t+)|Mol+[vw]a(?:d+|t+))\b", re.IGNORECASE), "Mullvad"),
+    # Marwin (Name, "mit W") kam als "Marvin" (3x bis 28.12.).
+    (re.compile(r"\bMar[vw]in(?=s?\b)", re.IGNORECASE), "Marwin"),
     (re.compile(r"\bSuper[- ]?base\b", re.IGNORECASE), "Supabase"),
     # Eigene Namen. UltraNOS in einer Domain (ultranos.de) bleibt klein.
     (re.compile(r"\bUltra[- ]?N(?:os|oss|us|ous|ose)\b", re.IGNORECASE),
