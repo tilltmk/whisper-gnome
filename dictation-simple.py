@@ -950,8 +950,9 @@ FACHBEGRIFFE = [
     # Das Modell schreibt das Wort gern ganz gross ("FREQTRADE", 5x bis 28.12.); nur klein bleibt klein (Befehl).
     (re.compile(r"\bFr(?:a|e|ea|ee|i)(?:c|ck|k|g|q|qu)[- ]?trade(?=s?\b)", re.IGNORECASE),
      lambda m: m.group(0) if m.group(0) == "freqtrade" else "Freqtrade"),
-    # cnull (Firma, Domain cnull.net) kam als "CNULL" (2x bis 28.12.). "C null eins" fuer C01 bleibt.
-    (re.compile(r"\bC[- ]?Null\b(?![- ]?(?:eins|zwei|drei|vier|fünf|\d))", re.IGNORECASE), "cnull"),
+    # cnull (Firma, Domain cnull.net) kam als "CNULL" (2x bis 28.12.) und "C0-Account" (29.12.).
+    # "C null eins" fuer C01 bleibt, ebenso das Projekt "C0-Penthouse" und "C0x".
+    (re.compile(r"\bC[- ]?(?:Null|0)\b(?![- ]?(?:eins|zwei|drei|vier|fünf|\d|Penthouse))", re.IGNORECASE), "cnull"),
     # Mullvad (VPN) kam als "MULLVAD" und "Mulwatt" (bis 28.12.).
     (re.compile(r"\b(?:Mul+[- ]?[vw]+a(?:d+|t+)|Mol+[vw]a(?:d+|t+))\b", re.IGNORECASE), "Mullvad"),
     # Marwin (Name, "mit W") kam als "Marvin" (3x bis 28.12.).
